@@ -9,7 +9,6 @@ load_dotenv()
 class Settings:
     # === API Keys ===
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
-    VOYAGE_API_KEY: str = os.getenv("VOYAGE_API_KEY", "")
 
     # === Supabase ===
     SUPABASE_URL: str = os.getenv("SUPABASE_URL", "")
@@ -18,8 +17,8 @@ class Settings:
 
     # === AI 模型設定 ===
     GEMINI_MODEL: str = "gemini-2.5-flash"
-    VOYAGE_EMBEDDING_MODEL: str = "voyage-3"
-    EMBEDDING_DIMENSION: int = 1024  # voyage-3 的向量維度
+    GEMINI_EMBEDDING_MODEL: str = "text-embedding-004"
+    EMBEDDING_DIMENSION: int = 768   # text-embedding-004 的向量維度
 
     # === 文件處理設定 ===
     MAX_FILE_SIZE_MB: int = int(os.getenv("MAX_FILE_SIZE_MB", "50"))
@@ -34,8 +33,6 @@ class Settings:
         missing = []
         if not self.GEMINI_API_KEY:
             missing.append("GEMINI_API_KEY")
-        if not self.VOYAGE_API_KEY:
-            missing.append("VOYAGE_API_KEY")
         if not self.SUPABASE_URL:
             missing.append("SUPABASE_URL")
         if missing:

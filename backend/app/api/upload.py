@@ -3,6 +3,7 @@ API：文件上傳與處理
 """
 import os
 import tempfile
+from typing import Optional
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from app.core.database import supabase
 from app.services.pdf_service import extract_toc, extract_pages, chunk_by_toc, extract_images_from_page
@@ -12,11 +13,21 @@ from app.services.gemini_service import describe_image
 router = APIRouter(prefix="/upload", tags=["上傳"])
 
 
+@router.get("/documents")
+async def list_documents():
+    """列出所有已上傳的文件"""
+    try:
+        result = supabase.table("documents").select("*").order("created_at", desc=True).execute()
+        return {"documents": result.data, "total": len(result.data)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.post("/document")
 async def upload_document(
     file: UploadFile = File(...),
-    title: str = Form(...),
-    course: str = Form(...),
+    title: Optional[str] = Form(default=None),
+    course: str = Form(default="未分類"),
     teacher: str = Form(default=""),
 ):
     """
@@ -27,6 +38,10 @@ async def upload_document(
     # 檢查檔案格式
     if not file.filename.endswith('.pdf'):
         raise HTTPException(status_code=400, detail="目前只支援 PDF 格式")
+
+    # title 未提供時使用檔名（去除副檔名）
+    if not title:
+        title = os.path.splitext(file.filename)[0]
 
     # 儲存暫存檔
     with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf') as tmp:

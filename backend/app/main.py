@@ -4,7 +4,7 @@ FastAPI 主程式入口
 """
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api import upload, chat
+from app.api import upload, chat, examples, notes
 from app.core.config import settings
 
 app = FastAPI(
@@ -25,6 +25,8 @@ app.add_middleware(
 # 註冊路由
 app.include_router(upload.router)
 app.include_router(chat.router)
+app.include_router(examples.router)
+app.include_router(notes.router)
 
 
 @app.get("/")

@@ -119,6 +119,110 @@ async def describe_image(image_bytes: bytes, context: str = "") -> str:
 
 
 # =====================
+# 5. 例題擷取（Example Extraction）
+# =====================
+async def extract_examples_from_chunks(chunks: list[dict]) -> list[dict]:
+    """
+    從 chunks 中提取例題（Example/例題/範例）
+    Returns list of dicts with: title, problem, solution, answer, section, page_num, tags
+    """
+    import json, re
+
+    # 合併 chunk 文字，保留來源資訊
+    combined_text = ""
+    for chunk in chunks:
+        section = chunk.get("section", "")
+        page_num = chunk.get("page_num", "")
+        content = chunk.get("content", "")
+        combined_text += f"\n[section={section}, page={page_num}]\n{content}\n"
+
+    prompt = f"""你是化學工程教科書的解析器。請從以下教科書段落中找出所有的例題（worked examples）。
+
+例題的常見格式包括：
+- "Example 7.1", "Example 3-2"（英文）
+- "例題 3.2", "例 5.1"（中文）
+- "範例 2.1"（中文）
+- 任何有編號且包含完整解題過程的題目
+
+教科書段落：
+{combined_text}
+
+請將找到的每個例題以 JSON 陣列格式回傳，格式如下：
+[
+  {{
+    "title": "Example 7.1 或 例題 3.2（例題標題/編號）",
+    "problem": "題目敘述（完整的問題陳述）",
+    "solution": "解題過程（逐步說明）",
+    "answer": "最終答案（數值或結論）",
+    "section": "所在章節名稱（從 section= 標記取得）",
+    "page_num": 頁碼數字（從 page= 標記取得，找不到則為 null）,
+    "tags": ["相關主題標籤1", "主題標籤2"]
+  }}
+]
+
+注意：
+1. 如果找不到任何例題，回傳空陣列 []
+2. tags 請填入與例題相關的化工主題，如 "熱力學", "質量傳遞", "反應動力學" 等
+3. 只回傳 JSON，不要其他說明文字"""
+
+    response = client.models.generate_content(
+        model=settings.GEMINI_MODEL,
+        contents=prompt
+    )
+
+    text = response.text.strip()
+    text = re.sub(r'```json\s*', '', text)
+    text = re.sub(r'```\s*', '', text)
+    return json.loads(text)
+
+
+# =====================
+# 6. 學習筆記生成（Study Notes Generation）
+# =====================
+async def generate_study_notes(messages: list[dict]) -> str:
+    """
+    從對話歷史生成學習筆記 (Markdown 格式)
+    messages: [{"role": "user"/"assistant", "content": "..."}]
+    """
+    conversation_text = ""
+    for msg in messages:
+        role_label = "學生" if msg.get("role") == "user" else "助理"
+        conversation_text += f"\n**{role_label}**：{msg.get('content', '')}\n"
+
+    prompt = f"""你是一個化學工程學習助理。請根據以下對話記錄，整理成結構化的學習筆記。
+
+對話記錄：
+{conversation_text}
+
+請生成繁體中文的 Markdown 格式學習筆記，包含以下章節（如果對話中有相關內容才加入）：
+
+## 重點概念
+（列出對話中討論的核心概念與定義）
+
+## 公式整理
+（列出提到的重要公式，使用 LaTeX 格式 $...$ 表示數學符號）
+
+## 例題解析
+（整理對話中出現的例題或計算範例）
+
+## 補充說明
+（其他重要的補充資訊、注意事項或延伸知識）
+
+注意：
+1. 只整理對話中實際出現的內容，不要自行添加不相關的資訊
+2. 使用清晰的 Markdown 格式（標題、列表、粗體等）
+3. 確保筆記適合大學化工系學生閱讀和複習
+4. 直接輸出 Markdown 內容，不要額外說明"""
+
+    response = client.models.generate_content(
+        model=settings.GEMINI_MODEL,
+        contents=prompt
+    )
+
+    return response.text
+
+
+# =====================
 # 4. 目錄識別輔助
 # =====================
 async def extract_toc_structure(toc_text: str) -> list[dict]:

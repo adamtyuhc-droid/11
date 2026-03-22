@@ -12,7 +12,11 @@
       "Bash(/c/Users/Ray/Desktop/化工系ai智能圖書館/backend/venv/Scripts/python.exe -c \":*)",
       "Bash(npm --version)",
       "Bash(npx create-next-app@latest frontend --typescript --tailwind --app --no-git --yes)",
-      "Bash(npm install:*)"
+      "Bash(npm install:*)",
+      "Bash(npm run:*)",
+      "Bash(npx next:*)",
+      "Bash(Get-ChildItem -Recurse -Filter \"page.tsx\" \"C:\\\\Users\\\\Ray\\\\Desktop\\\\化工系ai智能圖書館\\\\frontend\\\\src\")",
+      "Bash(Select-Object FullName)"
     ]
   }
 }

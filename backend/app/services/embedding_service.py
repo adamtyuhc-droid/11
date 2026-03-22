@@ -1,51 +1,53 @@
 """
-Embedding 服務 - 使用 Voyage AI voyage-3 模型
+Embedding 服務 - 使用 Google Gemini text-embedding-004
+維度：768，輸入上限：2048 tokens，完全免費
 """
-import voyageai
+from google import genai
+from google.genai import types
 from app.core.config import settings
 
-# 初始化 Voyage AI 客戶端
-vo = voyageai.Client(api_key=settings.VOYAGE_API_KEY)
+# 初始化 Gemini 客戶端
+_client = genai.Client(api_key=settings.GEMINI_API_KEY)
+EMBEDDING_MODEL = "text-embedding-004"
+
 
 def embed_text(text: str) -> list[float]:
     """
-    將單一文字轉換為向量
-    返回：1024 維的浮點數列表
+    將單一文字轉換為向量（文件用）
+    返回：768 維的浮點數列表
     """
-    result = vo.embed(
-        texts=[text],
-        model=settings.VOYAGE_EMBEDDING_MODEL,
-        input_type="document"  # 文件用 "document"，查詢用 "query"
+    result = _client.models.embed_content(
+        model=EMBEDDING_MODEL,
+        contents=text,
+        config=types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT")
     )
-    return result.embeddings[0]
+    return list(result.embeddings[0].values)
+
 
 def embed_texts_batch(texts: list[str]) -> list[list[float]]:
     """
-    批次 Embedding（效率更高）
-    Voyage AI 每次最多 128 筆
+    批次 Embedding
+    Gemini embedding API 每次一筆，這裡逐筆呼叫
     """
     all_embeddings = []
-    batch_size = 128
-
-    for i in range(0, len(texts), batch_size):
-        batch = texts[i:i + batch_size]
-        result = vo.embed(
-            texts=batch,
-            model=settings.VOYAGE_EMBEDDING_MODEL,
-            input_type="document"
+    for text in texts:
+        result = _client.models.embed_content(
+            model=EMBEDDING_MODEL,
+            contents=text,
+            config=types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT")
         )
-        all_embeddings.extend(result.embeddings)
-
+        all_embeddings.append(list(result.embeddings[0].values))
     return all_embeddings
+
 
 def embed_query(query: str) -> list[float]:
     """
-    將使用者問題轉換為向量
-    注意：查詢用 input_type="query"，與文件不同
+    將使用者問題轉換為向量（查詢用）
+    task_type="RETRIEVAL_QUERY" 讓語意搜尋效果更好
     """
-    result = vo.embed(
-        texts=[query],
-        model=settings.VOYAGE_EMBEDDING_MODEL,
-        input_type="query"  # 查詢用 query，效果更好
+    result = _client.models.embed_content(
+        model=EMBEDDING_MODEL,
+        contents=query,
+        config=types.EmbedContentConfig(task_type="RETRIEVAL_QUERY")
     )
-    return result.embeddings[0]
+    return list(result.embeddings[0].values)
