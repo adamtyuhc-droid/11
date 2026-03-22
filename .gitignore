@@ -1,0 +1,21 @@
+# 絕對不能上傳到 GitHub 的檔案！
+backend/.env
+frontend/.env.local
+*.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+backend/uploads/
+
+# Node
+node_modules/
+.next/
+frontend/.next/
+
+# 系統檔
+.DS_Store
+Thumbs.db

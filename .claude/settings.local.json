@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cat C:UsersRayDesktop化工系ai智能圖書館n8n-skills/.claude-plugin/*)",
+      "Bash(ls \"C:\\\\Users\\\\Ray\\\\.claude\\\\skills\"\" 2>/dev/null || echo \"skills dir empty or not found \")",
+      "Bash(cp -r \"/c/Users/Ray/Desktop/化工系ai智能圖書館/n8n-skills/skills/n8n-expression-syntax\" /c/Users/Ray/.claude/skills/)",
+      "Bash(cp -r \"/c/Users/Ray/Desktop/化工系ai智能圖書館/n8n-skills/skills/n8n-mcp-tools-expert\" /c/Users/Ray/.claude/skills/)",
+      "Bash(cp -r \"/c/Users/Ray/Desktop/化工系ai智能圖書館/n8n-skills/skills/n8n-workflow-patterns\" /c/Users/Ray/.claude/skills/)",
+      "Bash(cp -r \"/c/Users/Ray/Desktop/化工系ai智能圖書館/n8n-skills/skills/n8n-validation-expert\" /c/Users/Ray/.claude/skills/)",
+      "Bash(cp -r \"/c/Users/Ray/Desktop/化工系ai智能圖書館/n8n-skills/skills/n8n-node-configuration\" /c/Users/Ray/.claude/skills/)",
+      "Bash(python -c \":*)",
+      "Bash(/c/Users/Ray/Desktop/化工系ai智能圖書館/backend/venv/Scripts/python.exe -c \":*)",
+      "Bash(npm --version)",
+      "Bash(npx create-next-app@latest frontend --typescript --tailwind --app --no-git --yes)",
+      "Bash(npm install:*)"
+    ]
+  }
+}
