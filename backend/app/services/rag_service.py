@@ -3,7 +3,7 @@ RAG 核心服務
 流程：問題拆解 → 記憶庫搜尋 → 向量搜尋 → 生成回答 → 儲存記憶
 """
 from app.core.database import supabase
-from app.services.embedding_service import embed_query, embed_texts_batch
+from app.services.embedding_service import embed_query_async as embed_query, embed_texts_batch_async as embed_texts_batch
 from app.services.gemini_service import decompose_query, generate_answer
 from app.core.config import settings
 
@@ -23,8 +23,15 @@ async def vector_search(query_embedding: list[float], top_k: int = 5, document_i
     if document_id:
         params["filter_document_id"] = document_id
 
-    result = supabase.rpc("match_chunks", params).execute()
-    return result.data or []
+    try:
+        result = supabase.rpc("match_chunks", params).execute()
+        data = result.data or []
+        if not data:
+            print(f"  ⚠️  vector_search: 0 結果（document_id={document_id}）")
+        return data
+    except Exception as e:
+        print(f"  ❌ vector_search 錯誤: {type(e).__name__}: {e}")
+        return []
 
 
 # =====================
@@ -80,7 +87,7 @@ async def save_to_memory(
 # =====================
 # 4. 主要 RAG 流程
 # =====================
-async def ask(question: str, document_id: str = None) -> dict:
+async def ask(question: str, document_id: str = None, language: str = "zh-TW", file_context: dict = None) -> dict:
     """
     完整 RAG 問答流程
 
@@ -99,12 +106,12 @@ async def ask(question: str, document_id: str = None) -> dict:
     key_concepts = decomposed.get("key_concepts", [])
 
     # Step 2: 主問題的 embedding
-    query_embedding = embed_query(question)
+    query_embedding = await embed_query(question)
 
     # Step 3: 搜尋記憶庫
     memory_hit = await search_memory(query_embedding)
     if memory_hit:
-        print(f"🧠 記憶庫命中！(相似度: {memory_hit.get('similarity', 0):.2f})")
+        print(f"記憶庫命中！(相似度: {memory_hit.get('similarity', 0):.2f})")
         return {
             "answer": memory_hit["answer_summary"],
             "source": "memory",
@@ -119,7 +126,7 @@ async def ask(question: str, document_id: str = None) -> dict:
 
     search_queries = [question] + sub_questions[:2]  # 最多用3個查詢
     for q in search_queries:
-        q_embedding = embed_query(q)
+        q_embedding = await embed_query(q)
         results = await vector_search(q_embedding, top_k=3, document_id=document_id)
         for chunk in results:
             if chunk["id"] not in seen_ids:
@@ -137,7 +144,7 @@ async def ask(question: str, document_id: str = None) -> dict:
         }
 
     # Step 5: 生成回答
-    result = await generate_answer(question, all_chunks)
+    result = await generate_answer(question, all_chunks, language=language, file_context=file_context)
 
     # Step 6: 儲存到記憶庫（背景執行）
     try:

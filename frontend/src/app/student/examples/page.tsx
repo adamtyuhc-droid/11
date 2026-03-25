@@ -1,5 +1,8 @@
 'use client'
 import { useState, useEffect } from 'react'
+import LatexRenderer from '@/components/LatexRenderer'
+import LanguageToggle from '@/components/LanguageToggle'
+import { useLanguage } from '@/hooks/useLanguage'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'
 
@@ -13,6 +16,7 @@ interface Example {
   section: string
   page_num: number
   tags: string[]
+  image_description?: string
   created_at: string
 }
 
@@ -24,9 +28,12 @@ interface Document {
   status: string
 }
 
+interface Category { id: string; name: string; course: string }
+
 export default function ExamplesPage() {
   const [examples, setExamples] = useState<Example[]>([])
   const [documents, setDocuments] = useState<Document[]>([])
+  const [selectedCourse, setSelectedCourse] = useState<string>('')
   const [selectedDoc, setSelectedDoc] = useState<string>('')
   const [selectedExample, setSelectedExample] = useState<Example | null>(null)
   const [extracting, setExtracting] = useState(false)
@@ -34,6 +41,14 @@ export default function ExamplesPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
+  const { language, setLanguage } = useLanguage()
+
+  // Save to practice
+  const [showSaveDialog, setShowSaveDialog] = useState(false)
+  const [practiceCategories, setPracticeCategories] = useState<Category[]>([])
+  const [selectedCatId, setSelectedCatId] = useState('')
+  const [savingToPractice, setSavingToPractice] = useState(false)
+  const [saveMsg, setSaveMsg] = useState('')
 
   useEffect(() => {
     fetchDocuments()
@@ -50,12 +65,12 @@ export default function ExamplesPage() {
     } catch { /* silent */ }
   }
 
-  const fetchExamples = async (docId?: string) => {
+  const fetchExamples = async (docId?: string, course?: string) => {
     setLoading(true)
     try {
-      const url = docId
-        ? `${API_URL}/examples/list?document_id=${docId}`
-        : `${API_URL}/examples/list`
+      let url = `${API_URL}/examples/list`
+      if (docId) url += `?document_id=${docId}`
+      else if (course) url += `?course=${encodeURIComponent(course)}`
       const res = await fetch(url)
       if (res.ok) {
         const data = await res.json()
@@ -65,9 +80,64 @@ export default function ExamplesPage() {
     setLoading(false)
   }
 
+  // 所有科目（從 documents 取 distinct course）
+  const courses = [...new Set(documents.filter(d => d.status === 'ready').map(d => d.course).filter(Boolean))]
+
+  // 當前科目底下的文件
+  const filteredDocs = selectedCourse
+    ? documents.filter(d => d.course === selectedCourse && d.status === 'ready')
+    : documents.filter(d => d.status === 'ready')
+
+  const handleCourseChange = (course: string) => {
+    setSelectedCourse(course)
+    setSelectedDoc('')
+    fetchExamples(undefined, course || undefined)
+  }
+
   const handleDocChange = (docId: string) => {
     setSelectedDoc(docId)
-    fetchExamples(docId || undefined)
+    fetchExamples(docId || undefined, docId ? undefined : selectedCourse || undefined)
+  }
+
+  const fetchPracticeCategories = async () => {
+    try {
+      const res = await fetch(`${API_URL}/practice/categories`)
+      if (res.ok) setPracticeCategories((await res.json()).categories || [])
+    } catch { /* silent */ }
+  }
+
+  const handleOpenSave = () => {
+    if (!selectedExample) return
+    setSaveMsg('')
+    setSelectedCatId('')
+    fetchPracticeCategories()
+    setShowSaveDialog(true)
+  }
+
+  const handleSaveToPractice = async () => {
+    if (!selectedExample || !selectedCatId) return
+    setSavingToPractice(true)
+    setSaveMsg('')
+    try {
+      const res = await fetch(`${API_URL}/practice/questions/from-example`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category_id: selectedCatId,
+          question: `${selectedExample.title}\n\n${selectedExample.problem}`,
+          answer: [selectedExample.solution, selectedExample.answer].filter(Boolean).join('\n\n'),
+        }),
+      })
+      if (res.ok) {
+        setSaveMsg('✅ 已存入練習區')
+        setTimeout(() => setShowSaveDialog(false), 1200)
+      } else {
+        setSaveMsg('❌ 儲存失敗')
+      }
+    } catch {
+      setSaveMsg('❌ 儲存失敗')
+    }
+    setSavingToPractice(false)
   }
 
   const handleExtract = async () => {
@@ -79,7 +149,7 @@ export default function ExamplesPage() {
     setError('')
     setSuccessMsg('')
     try {
-      const res = await fetch(`${API_URL}/examples/extract/${selectedDoc}`, {
+      const res = await fetch(`${API_URL}/examples/extract/${selectedDoc}?language=${language}`, {
         method: 'POST',
       })
       if (!res.ok) throw new Error((await res.json()).detail || '提取失敗')
@@ -108,20 +178,36 @@ export default function ExamplesPage() {
       {/* 左側：列表 */}
       <div className={`flex flex-col border-r border-slate-700 ${selectedExample ? 'w-80 flex-shrink-0' : 'flex-1'}`}>
         {/* Header */}
-        <div className="px-4 py-4 border-b border-slate-700 bg-slate-800/50">
-          <h1 className="text-white font-semibold">例題庫</h1>
-          <p className="text-slate-400 text-xs mt-0.5">AI 自動從教材提取的例題</p>
+        <div className="px-4 py-4 border-b border-slate-700 bg-slate-800/50 flex items-center justify-between">
+          <div>
+            <h1 className="text-white font-semibold">例題庫</h1>
+            <p className="text-slate-400 text-xs mt-0.5">AI 自動從教材提取的例題</p>
+          </div>
+          <LanguageToggle language={language} onChange={setLanguage} />
         </div>
 
         {/* 控制列 */}
         <div className="px-4 py-3 space-y-2 border-b border-slate-700">
+          {/* 科目篩選 */}
+          <select
+            value={selectedCourse}
+            onChange={e => handleCourseChange(e.target.value)}
+            className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
+          >
+            <option value="">所有科目</option>
+            {courses.map(c => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+
+          {/* 教材篩選 */}
           <select
             value={selectedDoc}
             onChange={e => handleDocChange(e.target.value)}
             className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
           >
-            <option value="">所有教材</option>
-            {documents.filter(d => d.status === 'ready').map(d => (
+            <option value="">{selectedCourse ? `${selectedCourse} 所有教材` : '所有教材'}</option>
+            {filteredDocs.map(d => (
               <option key={d.id} value={d.id}>{d.title}</option>
             ))}
           </select>
@@ -210,6 +296,51 @@ export default function ExamplesPage() {
         </div>
       </div>
 
+      {/* 存入練習區 Dialog */}
+      {showSaveDialog && selectedExample && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+          <div className="bg-slate-800 border border-slate-700 rounded-2xl p-6 w-full max-w-sm">
+            <h3 className="text-white font-semibold mb-1">存入練習區</h3>
+            <p className="text-slate-400 text-sm mb-4 truncate">「{selectedExample.title}」</p>
+            {practiceCategories.length === 0 ? (
+              <div className="bg-slate-700/50 rounded-xl p-4 text-slate-400 text-sm text-center mb-4">
+                尚無類別，請先到練習區建立類別
+              </div>
+            ) : (
+              <div className="mb-4">
+                <label className="text-slate-400 text-xs mb-1.5 block">選擇類別</label>
+                <select
+                  value={selectedCatId}
+                  onChange={e => setSelectedCatId(e.target.value)}
+                  className="w-full bg-slate-700 border border-slate-600 rounded-xl px-3 py-2.5 text-white text-sm focus:outline-none focus:border-blue-500"
+                >
+                  <option value="">請選擇...</option>
+                  {practiceCategories.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}{c.course ? ` — ${c.course}` : ''}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {saveMsg && <p className={`text-sm mb-3 ${saveMsg.startsWith('✅') ? 'text-green-400' : 'text-red-400'}`}>{saveMsg}</p>}
+            <div className="flex gap-3">
+              <button
+                onClick={() => setShowSaveDialog(false)}
+                className="flex-1 bg-slate-700 hover:bg-slate-600 text-white text-sm rounded-xl py-2.5 transition-colors"
+              >
+                取消
+              </button>
+              <button
+                onClick={handleSaveToPractice}
+                disabled={savingToPractice || !selectedCatId}
+                className="flex-1 bg-green-700 hover:bg-green-600 disabled:opacity-50 text-white text-sm rounded-xl py-2.5 transition-colors"
+              >
+                {savingToPractice ? '儲存中...' : '存入'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 右側：例題詳情 */}
       {selectedExample && (
         <div className="flex-1 flex flex-col overflow-hidden">
@@ -218,14 +349,26 @@ export default function ExamplesPage() {
               <h2 className="text-white font-semibold">{selectedExample.title}</h2>
               <p className="text-slate-400 text-xs">{selectedExample.section} {selectedExample.page_num ? `· p.${selectedExample.page_num}` : ''}</p>
             </div>
-            <button
-              onClick={() => setSelectedExample(null)}
-              className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-700"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleOpenSave}
+                className="flex items-center gap-1.5 text-xs bg-green-800/40 hover:bg-green-700/50 text-green-300 border border-green-700/50 px-3 py-1.5 rounded-lg transition-colors"
+                title="存入練習區"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                </svg>
+                存入練習區
+              </button>
+              <button
+                onClick={() => setSelectedExample(null)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-700"
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
@@ -236,9 +379,22 @@ export default function ExamplesPage() {
                 <h3 className="text-slate-300 text-sm font-medium">題目</h3>
               </div>
               <div className="bg-slate-800 border border-slate-700 rounded-xl px-5 py-4">
-                <p className="text-white text-sm leading-relaxed whitespace-pre-wrap">{selectedExample.problem}</p>
+                <LatexRenderer content={selectedExample.problem} className="text-white text-sm" />
               </div>
             </div>
+
+            {/* 圖片描述 */}
+            {selectedExample.image_description && (
+              <div>
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="w-5 h-5 bg-purple-600 rounded text-white text-xs flex items-center justify-center font-bold">圖</span>
+                  <h3 className="text-slate-300 text-sm font-medium">圖表說明</h3>
+                </div>
+                <div className="bg-purple-900/20 border border-purple-800/50 rounded-xl px-5 py-4">
+                  <LatexRenderer content={selectedExample.image_description} className="text-purple-200 text-sm" />
+                </div>
+              </div>
+            )}
 
             {/* 解題過程 */}
             {selectedExample.solution && (
@@ -248,7 +404,7 @@ export default function ExamplesPage() {
                   <h3 className="text-slate-300 text-sm font-medium">解題過程</h3>
                 </div>
                 <div className="bg-slate-800 border border-slate-700 rounded-xl px-5 py-4">
-                  <p className="text-slate-200 text-sm leading-relaxed whitespace-pre-wrap">{selectedExample.solution}</p>
+                  <LatexRenderer content={selectedExample.solution} className="text-slate-200 text-sm" />
                 </div>
               </div>
             )}
@@ -261,7 +417,7 @@ export default function ExamplesPage() {
                   <h3 className="text-slate-300 text-sm font-medium">最終答案</h3>
                 </div>
                 <div className="bg-green-900/20 border border-green-800 rounded-xl px-5 py-4">
-                  <p className="text-green-300 text-sm leading-relaxed whitespace-pre-wrap">{selectedExample.answer}</p>
+                  <LatexRenderer content={selectedExample.answer} className="text-green-300 text-sm" />
                 </div>
               </div>
             )}

@@ -98,19 +98,17 @@ def extract_pages(pdf_path: str) -> list[dict]:
 
 def extract_images_from_page(pdf_path: str, page_num: int) -> list[bytes]:
     """
-    擷取指定頁面的所有圖片（回傳 bytes 列表）
+    將指定頁面渲染成 PNG（整頁截圖，比提取嵌入圖片更準確）
+    讓 AI 能看到完整的圖表和文字上下文，不會只看到 logo
     """
-    images = []
     doc = fitz.open(pdf_path)
     page = doc[page_num - 1]  # 0-indexed
-
-    for img_index, img in enumerate(page.get_images()):
-        xref = img[0]
-        base_image = doc.extract_image(xref)
-        images.append(base_image["image"])
-
+    # 150 DPI：品質夠好又不會太大（約 1240x1700 px 的 A4）
+    mat = fitz.Matrix(150 / 72, 150 / 72)
+    pix = page.get_pixmap(matrix=mat)
+    img_bytes = pix.tobytes("png")
     doc.close()
-    return images
+    return [img_bytes]
 
 
 # =====================

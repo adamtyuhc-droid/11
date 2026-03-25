@@ -21,7 +21,7 @@ export default function LoginPage() {
     if (error) {
       setError('登入失敗：' + error.message)
     } else {
-      router.push('/student/chat')
+      router.push('/student')
     }
     setLoading(false)
   }

@@ -16,9 +16,10 @@ class Settings:
     SUPABASE_SERVICE_KEY: str = os.getenv("SUPABASE_SERVICE_KEY", "")
 
     # === AI 模型設定 ===
-    GEMINI_MODEL: str = "gemini-2.5-flash"
-    GEMINI_EMBEDDING_MODEL: str = "text-embedding-004"
-    EMBEDDING_DIMENSION: int = 768   # text-embedding-004 的向量維度
+    GEMINI_MODEL: str = "gemini-2.5-pro"           # 重要問答用（最高品質）
+    GEMINI_FAST_MODEL: str = "gemini-2.5-flash"     # 簡單任務用（比 Pro 便宜）
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-2-preview"
+    EMBEDDING_DIMENSION: int = 1536  # 裁切至 1536（pgvector ivfflat 上限 2000）
 
     # === 文件處理設定 ===
     MAX_FILE_SIZE_MB: int = int(os.getenv("MAX_FILE_SIZE_MB", "50"))
