@@ -58,11 +58,14 @@ export default function UploadPage() {
     pollTimers.current[id] = timer
   }
 
+  const isImageFile = (file: File) => /\.(png|jpg|jpeg|webp|gif)$/i.test(file.name)
+  const isPdfFile = (file: File) => file.name.toLowerCase().endsWith('.pdf')
+
   const handleFile = (file: File) => {
-    if (!file.name.endsWith('.pdf')) { setError('只支援 PDF 格式'); return }
+    if (!isPdfFile(file) && !isImageFile(file)) { setError('支援 PDF 或圖片（PNG/JPG/WEBP/GIF）'); return }
     if (file.size > 50 * 1024 * 1024) { setError('檔案大小不能超過 50MB'); return }
     setError('')
-    setTitle(file.name.replace('.pdf', ''))
+    setTitle(file.name.replace(/\.[^.]+$/, ''))
     setPendingFile(file)
   }
 
@@ -75,10 +78,12 @@ export default function UploadPage() {
     formData.append('file', pendingFile)
     if (title.trim()) formData.append('title', title.trim())
     formData.append('course', course.trim() || '未分類')
-    formData.append('enable_images', String(enableImages))
+    if (isPdfFile(pendingFile)) formData.append('enable_images', String(enableImages))
+
+    const endpoint = isImageFile(pendingFile) ? `${API_URL}/upload/image` : `${API_URL}/upload/document`
 
     try {
-      const res = await fetch(`${API_URL}/upload/document`, { method: 'POST', body: formData })
+      const res = await fetch(endpoint, { method: 'POST', body: formData })
       if (!res.ok) throw new Error((await res.json()).detail || '上傳失敗')
       const data = await res.json()
       const newDoc: Document = {
@@ -159,7 +164,7 @@ export default function UploadPage() {
               dragging ? 'border-blue-500 bg-blue-900/20' : 'border-slate-600 hover:border-blue-500 hover:bg-slate-800/50'
             }`}
           >
-            <input ref={fileRef} type="file" accept=".pdf" className="hidden"
+            <input ref={fileRef} type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif" className="hidden"
               onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
             <div className="flex justify-center mb-3">
               <div className="w-14 h-14 bg-slate-700 rounded-2xl flex items-center justify-center">
@@ -168,8 +173,8 @@ export default function UploadPage() {
                 </svg>
               </div>
             </div>
-            <p className="text-white font-medium">拖曳 PDF 到此處，或點擊選擇</p>
-            <p className="text-slate-500 text-sm mt-1">支援 PDF，最大 50MB</p>
+            <p className="text-white font-medium">拖曳檔案到此處，或點擊選擇</p>
+            <p className="text-slate-500 text-sm mt-1">支援 PDF、PNG、JPG、WEBP，最大 50MB</p>
           </div>
         ) : (
           <div className="space-y-4">
@@ -202,8 +207,8 @@ export default function UploadPage() {
                 placeholder="例：化工單操"
                 className="w-full bg-slate-700 border border-slate-600 rounded-xl px-4 py-2.5 text-white text-sm placeholder-slate-500 focus:outline-none focus:border-blue-500" />
             </div>
-            {/* 圖片分析開關 */}
-            <label className="flex items-center gap-3 cursor-pointer select-none">
+            {/* 圖片分析開關（僅 PDF） */}
+            {pendingFile && isPdfFile(pendingFile) && <label className="flex items-center gap-3 cursor-pointer select-none">
               <div
                 onClick={() => setEnableImages(v => !v)}
                 className={`relative w-10 h-5 rounded-full transition-colors ${enableImages ? 'bg-blue-600' : 'bg-slate-600'}`}
@@ -214,7 +219,7 @@ export default function UploadPage() {
                 <p className="text-slate-300 text-sm">深度圖片分析</p>
                 <p className="text-slate-500 text-xs">{enableImages ? '⚠️ 較慢，每張圖會呼叫 AI 分析（建議圖多的教材才開）' : '關閉（建議，速度快，文字教材效果一樣好）'}</p>
               </div>
-            </label>
+            </label>}
 
             <button onClick={handleUpload} disabled={uploading}
               className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-slate-700 disabled:text-slate-500 text-white rounded-xl py-3 text-sm font-medium transition-colors flex items-center justify-center gap-2">

@@ -67,6 +67,39 @@ async def get_document_status(document_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def _process_image(image_bytes: bytes, document_id: str, title: str):
+    """背景處理：圖片上傳 → Gemini 描述 → Embedding → 存入 Supabase"""
+    try:
+        loop = asyncio.new_event_loop()
+        description = loop.run_until_complete(describe_image(image_bytes))
+        loop.close()
+
+        text = f"圖片標題：{title}\n\n{description}"
+        embeddings = embed_texts_batch([text])
+
+        supabase.table("chunks").insert([{
+            "document_id": document_id,
+            "content": text,
+            "content_type": "figure",
+            "section": "圖片",
+            "section_level": 1,
+            "chunk_index": 0,
+            "page_num": 1,
+            "embedding": embeddings[0]
+        }]).execute()
+
+        supabase.table("documents").update({
+            "status": "ready",
+            "chunk_count": 1,
+            "toc_count": 0
+        }).eq("id", document_id).execute()
+
+        print(f"✅ 圖片處理完成：{title}")
+    except Exception as e:
+        print(f"❌ 圖片處理失敗：{e}")
+        supabase.table("documents").update({"status": "error"}).eq("id", document_id).execute()
+
+
 def _process_document(tmp_path: str, document_id: str, title: str, enable_images: bool = False):
     """背景處理：Embedding + 存入 Supabase（同步函數，在 thread 中執行）"""
     try:
@@ -81,9 +114,35 @@ def _process_document(tmp_path: str, document_id: str, title: str, enable_images
         pages = extract_pages(tmp_path)
         chunks = chunk_by_toc(pages, toc)
 
-        texts = [c["content"] for c in chunks]
-        print(f"🔢 開始 Embedding {len(texts)} 個 chunks（並發 x10，預計 10-15 秒）...")
-        embeddings = embed_texts_batch(texts)
+        # 邊 embed 邊存入 Supabase，每 500 筆一批，避免長時間閒置後連線超時
+        EMBED_BATCH = 500
+        total_chunks = len(chunks)
+        total_stored = 0
+        print(f"🔢 開始 Embedding {total_chunks} 個 chunks（每批 {EMBED_BATCH}，並發 x10）...")
+
+        for batch_start in range(0, total_chunks, EMBED_BATCH):
+            batch_chunks = chunks[batch_start:batch_start + EMBED_BATCH]
+            batch_texts = [c["content"] for c in batch_chunks]
+            batch_embeddings = embed_texts_batch(batch_texts)
+
+            records = [
+                {
+                    "document_id": document_id,
+                    "content": c["content"],
+                    "content_type": c["content_type"],
+                    "section": c["section"],
+                    "section_level": c["section_level"],
+                    "chunk_index": c["chunk_index"],
+                    "page_num": c["start_page"],
+                    "embedding": emb,
+                }
+                for c, emb in zip(batch_chunks, batch_embeddings)
+            ]
+            for i in range(0, len(records), 50):
+                supabase.table("chunks").insert(records[i:i+50]).execute()
+
+            total_stored += len(batch_chunks)
+            print(f"  📥 已存入 {total_stored}/{total_chunks} chunks")
 
         # 圖片描述（僅在 enable_images=True 時執行）
         if enable_images:
@@ -111,37 +170,37 @@ def _process_document(tmp_path: str, document_id: str, title: str, enable_images
                         print(f"  ⚠️  圖片 p.{page['page_num']} 失敗: {e}")
             if image_chunks:
                 image_embeddings = embed_texts_batch([c["content"] for c in image_chunks])
-                chunks.extend(image_chunks)
-                embeddings.extend(image_embeddings)
-
-        # 存入 Supabase
-        records = []
-        for chunk, emb in zip(chunks, embeddings):
-            records.append({
-                "document_id": document_id,
-                "content": chunk["content"],
-                "content_type": chunk["content_type"],
-                "section": chunk["section"],
-                "section_level": chunk["section_level"],
-                "chunk_index": chunk["chunk_index"],
-                "page_num": chunk["start_page"],
-                "embedding": emb
-            })
-
-        for i in range(0, len(records), 50):
-            supabase.table("chunks").insert(records[i:i+50]).execute()
+                img_records = [
+                    {
+                        "document_id": document_id,
+                        "content": c["content"],
+                        "content_type": c["content_type"],
+                        "section": c["section"],
+                        "section_level": c["section_level"],
+                        "chunk_index": c["chunk_index"],
+                        "page_num": c["start_page"],
+                        "embedding": emb,
+                    }
+                    for c, emb in zip(image_chunks, image_embeddings)
+                ]
+                for i in range(0, len(img_records), 50):
+                    supabase.table("chunks").insert(img_records[i:i+50]).execute()
+                total_stored += len(img_records)
 
         supabase.table("documents").update({
             "status": "ready",
-            "chunk_count": len(records),
+            "chunk_count": total_stored,
             "toc_count": len(toc)
         }).eq("id", document_id).execute()
 
-        print(f"✅ 處理完成：{title}，共 {len(records)} 個 chunks")
+        print(f"✅ 處理完成：{title}，共 {total_stored} 個 chunks")
 
     except Exception as e:
         print(f"❌ 處理失敗：{e}")
-        supabase.table("documents").update({"status": "error"}).eq("id", document_id).execute()
+        try:
+            supabase.table("documents").update({"status": "error"}).eq("id", document_id).execute()
+        except Exception as e2:
+            print(f"❌ 無法更新錯誤狀態：{e2}")
     finally:
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)
@@ -221,6 +280,51 @@ async def upload_document(
         "title": title,
         "status": "processing",
         "message": "上傳成功，AI 正在背景建立索引，請稍候..."
+    }
+
+
+@router.post("/image")
+async def upload_image(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    title: Optional[str] = Form(default=None),
+    course: str = Form(default="未分類"),
+):
+    """上傳圖片：Gemini 分析圖片內容後建立可搜尋的索引"""
+    allowed = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in allowed:
+        raise HTTPException(status_code=400, detail="支援 PNG/JPG/JPEG/WEBP/GIF 格式")
+
+    if not title:
+        title = os.path.splitext(file.filename)[0]
+
+    content = await file.read()
+
+    doc_result = supabase.table("documents").insert({
+        "title": title,
+        "course": course,
+        "teacher": "",
+        "file_name": file.filename,
+        "status": "processing"
+    }).execute()
+    document_id = doc_result.data[0]["id"]
+
+    background_tasks.add_task(
+        asyncio.get_event_loop().run_in_executor,
+        None,
+        _process_image,
+        content,
+        document_id,
+        title,
+    )
+
+    return {
+        "success": True,
+        "document_id": document_id,
+        "title": title,
+        "status": "processing",
+        "message": "上傳成功，AI 正在分析圖片..."
     }
 
 

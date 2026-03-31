@@ -19,7 +19,7 @@ MAX_CONCURRENCY = 10  # 最多 10 個並發（1500 RPM / 60s = 25/s，10 並發�
 
 
 async def _call_embed_async(client: httpx.AsyncClient, text: str, task_type: str) -> list[float]:
-    """單一 async embedding 請求，含 429 退避重試"""
+    """單一 async embedding 請求，含 429 / 5xx 退避重試"""
     body = {
         "model": "models/gemini-embedding-2-preview",
         "content": {"parts": [{"text": text}]},
@@ -36,6 +36,11 @@ async def _call_embed_async(client: httpx.AsyncClient, text: str, task_type: str
         if resp.status_code == 429:
             wait = 5 * (attempt + 1)  # 5s, 10s, 15s, 20s, 25s, 30s
             print(f"  ⏳ Rate limit，等待 {wait}s...")
+            await asyncio.sleep(wait)
+            continue
+        if resp.status_code in (500, 502, 503, 504):
+            wait = 2 ** attempt  # 指數退避：1, 2, 4, 8, 16, 32s
+            print(f"  ⏳ 伺服器錯誤 {resp.status_code}，等待 {wait}s（第 {attempt + 1} 次）...")
             await asyncio.sleep(wait)
             continue
         resp.raise_for_status()

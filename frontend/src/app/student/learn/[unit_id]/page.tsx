@@ -522,7 +522,31 @@ export default function LearnPage({ params }: { params: Promise<{ unit_id: strin
                     </button>
                     <textarea value={chatInput} onChange={e => setChatInput(e.target.value)}
                       onKeyDown={e => { if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); sendChat(e as unknown as React.FormEvent) }}}
-                      placeholder="輸入化工問題... (Enter 送出)" rows={1}
+                      onPaste={e => {
+                        const cbd = e.nativeEvent.clipboardData || (e as unknown as {clipboardData: DataTransfer}).clipboardData
+                        if (!cbd) return
+                        // Check files first (Windows screenshots)
+                        const fileList = Array.from(cbd.files || [])
+                        const imgFile = fileList.find(f => f.type.startsWith('image/'))
+                        if (imgFile) {
+                          const named = new File([imgFile], `貼上圖片_${Date.now()}.png`, { type: imgFile.type })
+                          setAttachedFile(named)
+                          e.preventDefault()
+                          return
+                        }
+                        // Fallback: check items
+                        const items = Array.from(cbd.items || [])
+                        const imgItem = items.find(i => i.type.startsWith('image/'))
+                        if (imgItem) {
+                          const file = imgItem.getAsFile()
+                          if (file) {
+                            const named = new File([file], `貼上圖片_${Date.now()}.png`, { type: file.type })
+                            setAttachedFile(named)
+                            e.preventDefault()
+                          }
+                        }
+                      }}
+                      placeholder="輸入化工問題... (Enter 送出，可貼上圖片)" rows={1}
                       className="flex-1 bg-slate-700 border border-slate-600 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition-colors resize-none text-sm" style={{maxHeight:'120px'}} />
                     <button type="submit" disabled={sending||(!chatInput.trim()&&!attachedFile)}
                       className="bg-blue-600 hover:bg-blue-700 disabled:bg-slate-700 disabled:text-slate-500 text-white rounded-xl px-4 py-3 transition-colors flex-shrink-0">
